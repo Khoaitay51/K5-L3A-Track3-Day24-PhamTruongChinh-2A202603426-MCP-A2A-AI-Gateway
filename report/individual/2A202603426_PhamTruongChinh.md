@@ -61,15 +61,39 @@ Mỗi case: lời khách nói gì, agent nào gọi tool nào, `evidence_ref` n�
 
 ### 3.1 Một case `insufficient_evidence`
 
-<điền case_id và phân tích>
+- **Case**: `L3A_MOCK_007` (kênh `chat`, `received_at = 2018-06-01T00:00:00Z`, lần chạy `final` với `fault=0`).
+- **Lời khách nói**: `"I paid for order 17730abfa8d9d28e57620c6e99043790 and never heard back. What happened?"`
+- **Quá trình điều tra & `evidence_ref`**:
+  - `coordinator` giao `order-agent` (`LOOKUP_ORDER`) gọi `get_order(order_id="17730abfa8d9d28e57620c6e99043790")`.
+  - MCP Gateway trả `data.found = false` kèm `evidence_ref = ev_MOCK_1cz4rUKsSN9JlZHgH9Xjal0oMcjXcRv_` (**bằng chứng của sự vắng mặt**). `order-agent` phát `tool_result_consumed` và `handoff(ORDER_NOT_FOUND)`.
+  - Vì đơn hàng không tồn tại trong hệ thống nguồn, `coordinator` không gọi thêm tool khác và không đoán dữ liệu, chuyển thẳng sang `verifier` (`PASS`).
+- **Kết luận & vì sao**: `primary_issue = "insufficient_evidence"`, `case_status = "needs_investigation"`, `confidence = 0.25`, `cause_code = "ORDER_NOT_FOUND"`, `recommended_refund_brl = 0.0`, `resolution_actions = ["ESCALATE_TO_MANUAL_REVIEW"]`. Đây là `insufficient_evidence` (chứ không phải `unsupported_claim`) vì **không có bản ghi đơn hàng** để xác nhận hay bác bỏ lời khai đã thanh toán của khách, khác với trường hợp có đầy đủ dữ liệu giao hàng nói ngược lời khách.
 
 ### 3.2 Một case có `data_conflicts`
 
-<điền case_id và phân tích>
+- **Case**: `L3A_MOCK_046` (kênh `web_form`, `received_at = 2018-04-19T05:18:26Z`, lần chạy `final` với `fault=0`).
+- **Lời khách nói**: `"Order fe0f1672afc3d22359c77f44d5c1e5b1 arrived 18 days late. I want compensation."`
+- **Quá trình điều tra & `evidence_ref`**:
+  - `order-agent` gọi `get_order` (`ev_MOCK_d8iZoVfsf1VhMbUE10p4UUiZA2HEwbU2`): ghi nhận `order_delivered_customer_date = "2018-04-17 00:18:26"`, `order_estimated_delivery_date = "2018-04-05 00:00:00"`.
+  - `shipment-agent` gọi `get_shipment` (`ev_MOCK_JLaVhKE_opDT8doUChTlOm8MSBU2fqr6`, `shipment_id = "shp_ff2f6f08b083707d"`): ghi nhận `delivered_at = "2018-04-18 05:18:26"` (lệch 1 ngày so với bảng `order`), `handed_to_carrier_at = "2018-03-19 16:54:30"` → phát `handoff(DELIVERY_LATE_SOURCE_CONFLICT)`.
+  - `policy-agent` gọi `get_policy(topic="data_sources")` (`ev_MOCK_rfKHV_UG8cmu9taPRbiO2wsdy5UI1bPv`) xác định `shipment` là nguồn chuẩn, và `get_policy(topic="late_delivery")` (`ev_MOCK_mzaq91NvwFTzU6UBjnI9dfsZ4nauupN4`) lấy quy tắc hoàn phí vận chuyển.
+  - `order-agent` gọi `get_order_items` (`ev_MOCK_Q4DNCeFPhymM-ZYbLN0ZIl27knIXt9UP`): item `fe0f1672afc3d22359c77f44d5c1e5b1#1`, `seller_id = "128639473a139ac0f3e5f5ade55873a5"`, `shipping_limit_date = "2018-03-19 04:27:59"`, `freight_value = 18.23`.
+  - `verifier` kiểm tra toàn bộ 5 ref và phát `verification_completed(PASS)`.
+- **Kết luận & vì sao**: `primary_issue = "late_delivery_seller"`, `case_status = "action_required"`, `confidence = 0.9` (giảm từ `0.94` xuống `0.90` vì có xung đột nguồn), `recommended_refund_brl = 18.23` BRL (`entity_id = "fe0f1672afc3d22359c77f44d5c1e5b1"`), `responsible_parties = [{"party_type": "seller", "party_id": "128639473a139ac0f3e5f5ade55873a5"}]`, và ghi `data_conflicts` (`field="delivered_at"`, `sources=["order", "shipment"]`, `selected_source="shipment"`, `resolution_code="PREFER_CARRIER_TRACKING"`). Lý do: theo ngày lịch `2018-04-18 > 2018-04-05` là giao trễ (thực tế trễ 13 ngày, ít hơn mức 18 ngày khách nói), và mốc bàn giao `2018-03-19 16:54:30` tuy cùng ngày nhưng **muộn giờ** so với `shipping_limit_date = 2018-03-19 04:27:59` nên lỗi thuộc seller.
 
 ### 3.3 Một case bạn làm sai hoặc không chắc
 
-<điền case_id, vì sao sai hoặc không chắc, sẽ sửa thế nào>
+- **Case**: `L3A_MOCK_033` (kênh `email`, `received_at = 2018-05-22T19:32:22Z`, lần chạy `final` với `fault=0`).
+- **Lời khách nói**: `"Order cdd1432a23108f3aff0acc23792b8285 arrived more than a week late, I want a refund of the shipping."`
+- **Quá trình điều tra & `evidence_ref`**:
+  - `order-agent` gọi `get_order` (`ev_MOCK_tDvI7OY0BjE_8VLc8exFI3sytbofMM-d`).
+  - `shipment-agent` gọi `get_shipment` (`ev_MOCK_ZfqX_SBZrsIwKsyFKr5WQnSQ7TfSmpmy`, `shipment_id = "shp_cb47682e62f91775"`): `handed_to_carrier_at = "2018-05-17 14:56:00"`, `delivered_at = "2018-05-18 19:32:22"`, `estimated_delivery_date = "2018-05-23 00:00:00"`.
+  - `policy-agent` gọi `get_policy(topic="late_delivery")` (`ev_MOCK_tS7c6ZS2EerSU5QciEevY3alsFXz1P2Z`).
+  - `verifier` kiểm tra và phát `verification_completed(PASS)`.
+- **Vì sao dễ sai / từng không chắc & cách sửa**:
+  - **Cái bẫy của case này**: Nếu xem `get_order_items` trước, `shipping_limit_date` là `2018-05-17 03:15:15`, tức seller bàn giao muộn hơn hạn ~11 giờ (`2018-05-17 14:56:00`). Nếu vội xét `handed_to_carrier_at > shipping_limit_date` trước khi kiểm tra xem đơn có giao trễ tới khách hay không, hệ thống sẽ phân loại sai sang `late_delivery_seller` và hoàn phí ship sai quy định.
+  - **Tương tự ở mốc phát triển CP3**, khi chưa có `refund-agent`, các case có `order_status = "canceled"` và đang có refund (`L3A_MOCK_004`, `L3A_MOCK_047`) từng bị gộp vào `canceled_order_paid` (28 case ở CP3, sau khi tách `refund-agent` ở CP4 giảm về đúng 10 `canceled_order_paid`, 9 `refund_pending`, 9 `refund_failed`).
+  - **Cách xử lý chuẩn trong `workflow.py`**: Luôn kiểm tra điều kiện giao trễ theo **ngày lịch** (`delivered_at.date() > estimated_delivery_date.date()`) trước. Ở `L3A_MOCK_033`, `2018-05-18 <= 2018-05-23` (giao **sớm 5 ngày** so với hẹn), bác bỏ hoàn toàn khiếu nại trễ hơn 1 tuần của khách nên kết luận cuối là `primary_issue = "unsupported_claim"`, `case_status = "no_action"`, `confidence = 0.94`, `recommended_refund_brl = 0.0`, `resolution_actions = ["SHARE_DELIVERY_PROOF", "CLOSE_NO_ACTION"]`.
 
 ## 4. Giới hạn
 
@@ -77,17 +101,19 @@ Bài là **mô phỏng**. Với mỗi phần, nêu một hệ quả cụ thể c
 
 | Phần mô phỏng | Hệ quả cho kết luận |
 |---|---|
-| Dữ liệu theo cấu trúc Olist, có tình huống được tiêm thêm | <điền> |
-| Lời khiếu nại sinh từ mẫu câu | <điền> |
-| Gateway chạy local, lỗi tiêm ngẫu nhiên theo `--fault-rate` | <điền> |
-| Chấm bằng scorer so với đáp án có sẵn | <điền> |
+| Dữ liệu theo cấu trúc Olist, có tình huống được tiêm thêm | Các mẫu hoàn tiền, trừ trùng, thu thừa và xung đột nguồn là dữ liệu được tiêm theo kịch bản sạch hơn thực tế; quy tắc phân loại đạt 0 fallback trên `fault=0` không đồng nghĩa bao phủ hết ngoại lệ kế toán/hoàn tiền của một sàn thương mại điện tử đang vận hành thật. |
+| Lời khiếu nại sinh từ mẫu câu | Bộ phân loại định tuyến theo từ khoá tiếng Anh hoạt động chính xác với mẫu câu đồng nhất của 100 case, nhưng sẽ dễ định tuyến sai hoặc bỏ sót ý định nếu gặp tin nhắn khách hàng đa ngôn ngữ, viết tắt, sai chính tả hoặc gộp nhiều vấn đề trong một đoạn văn tự do. |
+| Gateway chạy local, lỗi tiêm ngẫu nhiên theo `--fault-rate` | Lỗi tiêm là 503 ngẫu nhiên độc lập (`fault=0.05` và `fault=0.2`), chưa mô phỏng nghẽn mạng dây chuyền (correlated outages), lỗi sập database kéo dài hay độ trễ phân tán nhiều microservice thật, nên ngưỡng retry `max_attempts=3` có thể chưa đủ khi xảy ra sự cố hạ tầng thực tế. |
+| Chấm bằng scorer so với đáp án có sẵn | Scorer đánh giá theo bộ nhãn và ràng buộc cố định của benchmark thay vì thẩm định chất lượng giao tiếp và phán xét tình huống xám của nhân viên CSKH thật, nên điểm số cao trên tập kiểm thử không bảo đảm trải nghiệm xử lý khiếu nại ngoài thực tế. |
 
 ## 5. Ghi nhận hỗ trợ
 
 AI đã dùng (công cụ, cho phần nào), tài liệu đã đọc, người đã trao đổi:
 
-<điền>
+- **Công cụ AI đã sử dụng**: Trợ lý AI Antigravity (mô hình Gemini) hỗ trợ thiết kế cấu trúc multi-agent trong `src/student_agent/workflow.py`, đối chiếu schema, xử lý phân kỳ git và tổng hợp tài liệu `ARCHITECTURE.md` cùng báo cáo; toàn bộ mã nguồn, logic nghiệp vụ và kết quả thí nghiệm đã được tự kiểm tra lại trực tiếp qua `day24 validate`, `pytest -q` và `day24 verify`.
+- **Tài liệu đã đọc**: [README.md](../../README.md), [CHECKPOINTS.md](../../CHECKPOINTS.md), [RUBRIC.md](../../RUBRIC.md), [RULES.md](../../RULES.md), [SUBMISSION.md](../../SUBMISSION.md), [docs/GUIDE.md](../../docs/GUIDE.md), [docs/mock-server.md](../../docs/mock-server.md), [docs/resilience.md](../../docs/resilience.md) và các schema trong `contracts/schemas/`.
+- **Trao đổi**: Làm việc độc lập theo quy định bài cá nhân, không sao chép mã nguồn, kết quả chạy hay báo cáo từ học viên khác.
 
 ## 6. Bonus (nếu làm)
 
-<điền: bài nào, thư mục `advanced/...`, cách chạy, ảnh chụp hoặc GIF, test>
+Không thực hiện phần bonus nâng cao (MCP Apps / AG-UI) trong bài nộp này; tập trung hoàn thiện đầy đủ luồng multi-agent, verifier, thí nghiệm độ bền và đóng gói chuẩn cho phần bắt buộc.
